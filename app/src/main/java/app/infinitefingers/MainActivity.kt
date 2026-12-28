@@ -8,6 +8,8 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -25,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
@@ -64,7 +67,11 @@ class MainActivity : ComponentActivity() {
     private var torchOn = false
     private var photoMode = false
     private var recording = false
-    private var showingCrash = false
+    private var inMenu = true
+    private var provider: ProcessCameraProvider? = null
+    private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = showMenu()
+    }
     private var recordStart = 0L
     private var lastCapture: Pair<Uri, String>? = null
 
@@ -79,9 +86,10 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ui = ActivityMainBinding.inflate(layoutInflater)
         setContentView(ui.root)
-        ViewCompat.setOnApplyWindowInsetsListener(ui.hud) { v, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(ui.root) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.updatePadding(top = b.top, bottom = b.bottom); insets
+            for (v in listOf(ui.hud, ui.menu)) v.updatePadding(top = b.top, bottom = b.bottom)
+            insets
         }
 
         renderer = FxRenderer(this, ::onSfx, ::showPhase, { ui.domain.isSelected = it }, ::showError)
@@ -95,7 +103,11 @@ class MainActivity : ComponentActivity() {
             override fun surfaceDestroyed(h: SurfaceHolder) = renderer.clearScreen()
         })
 
-        ui.surface.setOnClickListener { renderer.tap() }
+        ui.surface.setOnClickListener { if (!inMenu) renderer.tap() }
+        ui.start.setOnClickListener { leaveMenu() }
+        ui.menuHelp.setOnClickListener { showHelp() }
+        ui.home.setOnClickListener { showMenu() }
+        onBackPressedDispatcher.addCallback(this, back)
         ui.domain.setOnClickListener { renderer.toggleDomain() }
         ui.help.setOnClickListener { showHelp() }
         ui.sound.setOnClickListener { sounds.enabled = !sounds.enabled; refreshTools() }
@@ -109,27 +121,54 @@ class MainActivity : ComponentActivity() {
         ui.modePhoto.setOnClickListener { setMode(true) }
         ui.shutter.setOnClickListener { if (photoMode) takePhoto() else if (recording) stopRecording() else startRecording() }
 
-        buildStyles()
+        paintTitle()
+        buildStyles(ui.menuStyles)
+        buildStyles(ui.styles)
+        selectStyle(getPreferences(MODE_PRIVATE).getInt("estilo", 0))
         setMode(false)
         showPhase(Phase.IDLE)
         refreshTools()
 
         // Depois de uma falha, mostra o erro antes de tentar de novo, para não fechar em ciclo.
-        val crash = App.takeCrash(this)
-        if (crash != null) return showCrash(crash)
-        begin()
+        App.takeCrash(this)?.let(::showCrash)
     }
 
-    private fun begin() {
+    // --- Menu -----------------------------------------------------------------------------------
+
+    private fun leaveMenu() {
+        inMenu = false; back.isEnabled = true
+        renderer.setMenu(false)
+        sounds.play(Sfx.FUSE)
+        ui.menu.animate().alpha(0f).setDuration(220).withEndAction { ui.menu.isVisible = inMenu }.start()
+        ui.hud.isVisible = true; ui.hud.alpha = 0f; ui.hud.animate().alpha(1f).setDuration(300).start()
         if (granted(CAMERA)) startCamera() else permissions.launch(arrayOf(CAMERA, RECORD_AUDIO))
         val prefs = getPreferences(MODE_PRIVATE)
         if (!prefs.getBoolean("viu_ajuda", false)) { prefs.edit().putBoolean("viu_ajuda", true).apply(); showHelp() }
     }
 
+    private fun showMenu() {
+        if (recording) stopRecording()
+        inMenu = true; back.isEnabled = false; torchOn = false
+        provider?.unbindAll(); camera = null
+        renderer.setMenu(true)
+        ui.hud.animate().cancel(); ui.hud.isVisible = false
+        ui.menu.animate().cancel(); ui.menu.isVisible = true; ui.menu.alpha = 0f
+        ui.menu.animate().alpha(1f).setDuration(300).start()
+    }
+
+    /** Título com o degradê azul, roxo e vermelho das técnicas. */
+    private fun paintTitle() = ui.title.addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
+        (v as TextView).paint.shader = LinearGradient(
+            0f, 0f, (r - l).toFloat(), 0f,
+            intArrayOf(0xFF5B8CFF.toInt(), 0xFFE3B8FF.toInt(), 0xFFFF5A72.toInt()), null, Shader.TileMode.CLAMP
+        )
+        v.invalidate()
+    }
+
     override fun onResume() {
         super.onResume()
         // Volta das configurações com a permissão recém-concedida.
-        if (camera == null && !showingCrash && granted(CAMERA)) startCamera()
+        if (camera == null && !inMenu && granted(CAMERA)) startCamera()
     }
 
     override fun onPause() {
@@ -153,9 +192,10 @@ class MainActivity : ComponentActivity() {
         ui.message.isVisible = false
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
-            if (isDestroyed) return@addListener
+            // A pessoa pode ter voltado ao menu enquanto a câmera carregava.
+            if (isDestroyed || inMenu) return@addListener
             try {
-                val provider = future.get()
+                val provider = future.get().also { this.provider = it }
                 val wanted = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 if (!provider.hasCamera(wanted)) front = !front
                 val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
@@ -248,13 +288,12 @@ class MainActivity : ComponentActivity() {
 
     // --- Interface ------------------------------------------------------------------------------
 
-    private fun buildStyles() {
+    private fun buildStyles(row: LinearLayout) {
         val dp = resources.displayMetrics.density
         val items = listOf(
             "Cinemático" to R.drawable.style_cinematico, "Relâmpago" to R.drawable.style_relampago,
             "Vazio" to R.drawable.style_vazio, "Galáxia" to R.drawable.style_galaxia,
         )
-        val saved = getPreferences(MODE_PRIVATE).getInt("estilo", 0).coerceIn(items.indices)
         items.forEachIndexed { i, (name, image) ->
             val ring = ImageView(this).apply {
                 setImageResource(image); clipToOutline = true
@@ -265,17 +304,16 @@ class MainActivity : ComponentActivity() {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; contentDescription = "Estilo $name"
                 addView(ring, LinearLayout.LayoutParams((54 * dp).toInt(), (54 * dp).toInt()))
                 addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                setOnClickListener { selectStyle(i) }
+                setOnClickListener { selectStyle(i); if (inMenu) renderer.previewStyle() }
             }
-            ui.styles.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        selectStyle(saved)
     }
 
     private fun selectStyle(i: Int) {
         renderer.style = i
         getPreferences(MODE_PRIVATE).edit().putInt("estilo", i).apply()
-        for (k in 0 until ui.styles.childCount) ui.styles.getChildAt(k).isSelected = k == i
+        for (row in listOf(ui.styles, ui.menuStyles)) for (k in 0 until row.childCount) row.getChildAt(k).isSelected = k == i
     }
 
     private fun refreshTools() {
@@ -344,11 +382,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showCrash(text: String) {
-        showingCrash = true
         AlertDialog.Builder(this).setTitle("O app fechou da última vez").setMessage(text).setCancelable(false)
-            .setPositiveButton("Continuar") { _, _ -> showingCrash = false; begin() }
+            .setPositiveButton("Continuar", null)
             .setNeutralButton("Compartilhar") { _, _ ->
-                showingCrash = false
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
             }.show()
     }

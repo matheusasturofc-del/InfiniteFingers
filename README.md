@@ -11,7 +11,7 @@ App Android que enxerga sua mão pela câmera e solta técnicas com efeitos espe
 | **Infinito** | Mão aberta, dedos separados |
 | **Raio negro** | Feche o punho até faiscar e dê um soco |
 
-Tocar na tela também dispara, e o tiro vai para onde os dedos apontam. O roxo tem quatro estilos: Cinemático, Relâmpago, Vazio e Galáxia.
+Tocar na tela também dispara, e o tiro vai para onde os dedos apontam. Há quatro estilos (Cinemático, Relâmpago, Vazio e Galáxia), e cada um muda o roxo, o azul e o vermelho.
 
 ## Compilar
 

@@ -17,6 +17,7 @@ import android.view.Surface
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
 import app.infinitefingers.engine.Hand
+import app.infinitefingers.engine.MenuScene
 import app.infinitefingers.engine.Phase
 import app.infinitefingers.engine.Sfx
 import app.infinitefingers.engine.TechniqueEngine
@@ -44,7 +45,9 @@ class FxRenderer(
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executor { handler.post(it) }
 
-    private val engine = TechniqueEngine { main.post { onSfx(it) } }
+    private var engine = newEngine()
+    private val menuScene = MenuScene()
+    private var menu = true
 
     private lateinit var egl: Egl
     private lateinit var cameraPass: Program
@@ -106,6 +109,8 @@ class FxRenderer(
         }
     }
 
+    private fun newEngine() = TechniqueEngine { main.post { onSfx(it) } }
+
     // --- Tela -----------------------------------------------------------------------------------
 
     fun setScreen(s: Surface, w: Int, h: Int) {
@@ -136,7 +141,8 @@ class FxRenderer(
     private fun allocate() {
         camTarget?.release(); fxTarget?.release()
         val h = (renderWidth * viewAspect).roundToInt()
-        camTarget = Target(renderWidth, h); fxTarget = Target(renderWidth, h)
+        camTarget = Target(renderWidth, h); glClearColor(0f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT)
+        fxTarget = Target(renderWidth, h)
         engine.aspect = h.toFloat() / renderWidth
         cameraFresh = camera != null
     }
@@ -175,6 +181,18 @@ class FxRenderer(
             maskCrop = crop; hasMask = true
         }
     }
+
+    /** No menu a tela mostra a animação; ao sair, a partida começa do zero e com a qualidade cheia. */
+    fun setMenu(on: Boolean) {
+        handler.post {
+            if (menu == on) return@post
+            menu = on; menuScene.restart()
+            engine = newEngine(); slowTime = 0f; renderWidth = quality.renderWidth
+            if (ready && screen != null) allocate()
+        }
+    }
+
+    fun previewStyle() { handler.post { menuScene.restart() } }
 
     fun tap() { handler.post { engine.tapFire() } }
     fun toggleDomain() { handler.post { engine.toggleDomain() } }
@@ -215,7 +233,7 @@ class FxRenderer(
         val dt = if (lastFrame == 0L) 1 / 60f else ((vsync - lastFrame) / 1e9f).coerceIn(.001f, .1f)
         lastFrame = vsync
 
-        val fx = engine.step(dt)
+        val fx = if (menu) menuScene.step(dt, engine.aspect) else engine.step(dt)
         reportState()
         adaptQuality(dt)
 
@@ -278,7 +296,7 @@ class FxRenderer(
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, camTarget!!.tex)
         with(effects) {
             i("uCam", 0); i("uMask", 1); i("uStyle", style); i("uTech", fx.tech.ordinal)
-            f("uAspect", engine.aspect)
+            f("uAspect", engine.aspect); f("uMenu", if (menu) 1f else 0f)
             // Reinicia a cada 10 min para o tempo não perder precisão no shader.
             f("uTime", ((System.nanoTime() - startedAt) / 1_000_000 % 600_000) / 1000f)
             f("uHasMask", if (hasMask) 1f else 0f); f2("uMaskCrop", maskCrop)

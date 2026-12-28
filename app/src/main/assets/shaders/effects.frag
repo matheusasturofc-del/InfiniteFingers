@@ -8,6 +8,7 @@ out vec4 o;
 uniform sampler2D uCam;
 uniform sampler2D uMask;      // pessoa (1) x fundo (0)
 uniform float uAspect, uTime, uCharge, uFistCharge, uHasMask;
+uniform float uMenu;          // 1 = fundo do menu no lugar da câmera
 uniform int uTech;            // golpe em uBoom: 0 roxo, 1 azul, 2 vermelho
 uniform int uStyle;           // 0 cinemático, 1 relâmpago, 2 vazio, 3 galáxia
 uniform vec4 uBlue, uRed, uPurple, uInfinity;   // x, y, raio, intensidade
@@ -23,6 +24,7 @@ const int OCTAVES = 3; const float SPARKS = 7.0, SHARDS = 12.0, BOLTS = 0.6;
 #else
 const int OCTAVES = 4; const float SPARKS = 14.0, SHARDS = 22.0, BOLTS = 1.0;
 #endif
+const float PI = 3.14159265;
 const float TAU = 6.2831853;
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -81,32 +83,84 @@ float bolts(vec2 d, float reach, float count, float seed) {
     return s;
 }
 
-// Esfera azul/vermelha: núcleo branco, halo colorido, rastro e fagulhas orbitando.
-vec3 orb(vec2 p, vec4 b, vec2 trail[6], vec3 col, float spin) {
+// Esfera azul (spin +1) ou vermelha (spin -1), no visual do estilo escolhido.
+vec3 orb(vec2 p, vec4 b, vec2 trail[6], vec3 col, float spin, inout vec3 base) {
     vec2 d = p - b.xy; float R = b.z, l = length(d) / R;
-    vec3 c = vec3(0);
+    vec3 c = vec3(0), hot = mix(col, vec3(1), 0.55);
     float tr = 0.0;
     for (int i = 0; i < 5; i++) {
         float k = 1.0 - float(i) / 5.0;
         tr = max(tr, k * exp(-seg(p, trail[i], trail[i + 1]) / (R * (0.12 + 0.3 * k))));
     }
-    c += col * tr * 0.9;
-    if (l < 7.0) {
+    c += col * tr * (uStyle == 3 ? 0.45 : 0.9);
+    if (l > 7.0) return c * b.w;
+    float dim = 1.0;
+    if (uStyle == 1) {
+        // Relâmpago: núcleo pequeno cuspindo descargas.
+        float z = bolts(d, R * 3.3, 7.0, 3.0 + spin * 11.0);
+        c += mix(col, vec3(1), clamp(z * 0.2, 0.0, 0.8)) * z * 1.1;
+        c += col * exp(-l * 1.2) * 1.3 + col * exp(-l * l * 2.2) * 1.5;
+        c += hot * ring(d, R * 0.8, R * 0.7, 0.0022, spin * 5.0) * 0.5 * exp(-l * 0.6);
+        c += vec3(1) * smoothstep(0.42, 0.22, l) * 1.8;
+    } else if (uStyle == 2) {
+        // Vazio: eclipse. Núcleo negro com borda acesa e disco inclinado para o seu lado.
+        float sw = fbm(rot(uTime * 2.5 * spin + 2.0 / (l + 0.3)) * d / R * 1.8);
+        float disc = length(rot(0.5 * spin) * d * vec2(1.0, 2.8)) / R;
+        c += mix(col, hot, sw) * exp(-abs(disc - 1.55) * 3.4) * (0.4 + 1.9 * sw) * 1.3;
+        c += hot * exp(-abs(l - 0.84) * 12.0) * 1.9;
+        c += col * exp(-l * 0.95) * 1.1;
+        float hole = smoothstep(0.82, 0.7, l);
+        dim = 1.0 - hole;
+        base *= 1.0 - hole * b.w;
+    } else if (uStyle == 3) {
+        // Galáxia: um braço só. O azul é uma metade da espiral e o vermelho a outra;
+        // giram juntos e, na fusão, completam os dois braços do roxo.
+        vec2 g = d / (R * 2.7) * vec2(1.0, 1.35);
+        float gl = length(g), a = atan(g.y, g.x);
+        float arm = pow(0.5 + 0.5 * cos(a - 3.5 * log(gl + 0.12) + uTime * 1.75 + (spin > 0.0 ? 0.0 : PI)), 4.0);
+        float dust = 0.35 + fbm(rot(uTime * 0.9) * g * 4.0);
+        c += mix(col, hot, exp(-gl * 3.5)) * arm * dust * exp(-gl * 1.9) * 4.6;
+        c += col * exp(-gl * 3.2) * 0.8;
+        vec2 sg = rot(uTime * 0.8) * g * 9.0; vec2 h = hash2(floor(sg));
+        c += hot * smoothstep(0.15, 0.0, length(fract(sg) - 0.25 - 0.5 * h)) * step(0.55, h.x) * exp(-gl * 1.7) * (0.3 + arm) * 2.2;
+        c += vec3(1) * exp(-gl * gl * 130.0) * 1.8;
+    } else {
+        // Cinemático: esfera limpa, feixes finos e um risco de lente.
         float pulse = 1.0 + 0.08 * sin(uTime * 11.0 + spin * 2.0);
         float swirl = noise(rot(uTime * 4.0 * spin + 3.0 / (l + 0.4)) * d / R * 1.6);
         c += col * exp(-l * l * 0.75 / pulse) * 2.4;
         c += col * exp(-l * 0.95) * (0.35 + 0.8 * swirl);
-        c += mix(col, vec3(1), 0.55) * exp(-abs(l - 0.75 - 0.2 * swirl) * 9.0) * 0.22;
+        c += mix(col, hot, 0.4) * rays(d, uTime * 0.12 * spin, 9.0) * exp(-l * 0.75) * 1.1;
+        c += hot * exp(-abs(l - 1.25 * pulse) * 14.0) * 0.3;
         c += vec3(1) * smoothstep(0.32, 0.18, l) * 1.8;
-        c += col * 0.02 / (abs(d.y / R) + 0.03) * exp(-abs(d.x / R) * 1.1) * 0.7;
+        c += col * 0.02 / (abs(d.y / R) + 0.03) * exp(-abs(d.x / R) * 0.8) * 0.9;
         for (float i = 0.0; i < 6.0; i++) {
             float a = uTime * (2.0 + i * 0.5) * spin + i * 1.7;
             float rr = 1.2 + 0.6 * sin(uTime * 1.5 + i * 2.1);
-            float s = length(d / R - vec2(cos(a), sin(a) * 0.6) * rr);
-            c += mix(col, vec3(1), 0.4) * 0.004 / (s * s + 0.004) * 0.7;
+            float q = length(d / R - vec2(cos(a), sin(a) * 0.6) * rr);
+            c += mix(col, vec3(1), 0.4) * 0.004 / (q * q + 0.004) * 0.7;
         }
     }
-    return c * b.w;
+    return c * dim * b.w;
+}
+
+// Marca do estilo sobre a explosão do azul e do vermelho. t: força 0..1.
+vec3 blastStyle(vec2 d, vec3 col, float t, float spin, inout vec3 base, inout vec3 c) {
+    float l = length(d);
+    if (uStyle == 1) return mix(col, vec3(1), 0.35) * bolts(d, 0.8, 10.0, 41.0) * 0.9 * t;
+    if (uStyle == 2) {
+        float hole = smoothstep(0.1, 0.085, l / max(t, 0.05)) * step(0.05, t);
+        base *= 1.0 - hole; c *= 1.0 - hole;
+        return mix(col, vec3(1), 0.6) * exp(-abs(l / max(t, 0.05) - 0.105) * 90.0) * 1.8 * t;
+    }
+    if (uStyle == 3) {
+        float a = atan(d.y, d.x);
+        float arm = pow(0.5 + 0.5 * cos(a - 3.5 * log(l * 2.2 + 0.12) + uTime * 5.0 * spin), 6.0);
+        vec2 sg = rot(uTime * 0.6 * spin) * d * 22.0; vec2 h = hash2(floor(sg));
+        float st = smoothstep(0.14, 0.0, length(fract(sg) - 0.25 - 0.5 * h)) * step(0.6, h.x);
+        return (mix(col, vec3(1), 0.3) * arm * 1.5 + vec3(1.0, 0.9, 1.0) * st * 1.6) * exp(-l * 2.0) * t;
+    }
+    return vec3(0);
 }
 
 const vec3 VIOLET = vec3(0.62, 0.16, 1.0);
@@ -225,6 +279,7 @@ vec3 blueBoomFx(vec2 p, inout vec3 base) {
         dark = max(dark, smoothstep(0.003, 0.0, abs(q.x) + abs(q.y) * 0.6 - s) * smoothstep(0.0, 0.1, f));
     }
     base *= 1.0 - dark * k; c *= (1.0 - dark * 0.9) * k;
+    c += blastStyle(d, AZURE, k, 1.0, base, c);
     // Implosão: tudo fecha num ponto e escapa um anel.
     float e = t - 1.45;
     if (e > -0.1) {
@@ -256,6 +311,7 @@ vec3 redBoomFx(vec2 p, inout vec3 base) {
         float r = grow * (0.35 + 0.9 * h.y);
         c += vec3(1.0, 0.35, 0.2) * 0.0035 / (seg(d, n * r * 0.86, n * r) + 0.0025) * 0.5;
     }
+    c += blastStyle(d, RED, smoothstep(0.0, 0.12, t), -1.0, base, c);
     c += vec3(1.0, 0.6, 0.55) * exp(-t * 16.0) * 0.7;
     return c * fade;
 }
@@ -377,7 +433,7 @@ void main() {
     }
     if (uFlash.w > 0.0) ca = max(ca, 0.02 * exp(-uFlash.z * 6.0));
 
-    vec3 base = cam(s);
+    vec3 base = uMenu > 0.5 ? 1.0 - exp(-voidWorld(s) * 0.75) : cam(s);
     if (ca > 0.001) { base.r = cam(s + vec2(ca, 0)).r; base.b = cam(s - vec2(ca, 0)).b; }
 
     vec3 add = vec3(0);
@@ -402,8 +458,8 @@ void main() {
         if (uDomain.w < 0.6) add += vec3(0.9, 0.92, 1.0) * exp(-uDomain.w * 9.0) * 0.8;
     }
 
-    if (uBlue.w > 0.01) add += orb(p, uBlue, uTrailBlue, vec3(0.03, 0.17, 1.0), 1.0);
-    if (uRed.w > 0.01) add += orb(p, uRed, uTrailRed, vec3(1.0, 0.015, 0.05), -1.0);
+    if (uBlue.w > 0.01) add += orb(p, uBlue, uTrailBlue, vec3(0.03, 0.17, 1.0), 1.0, base);
+    if (uRed.w > 0.01) add += orb(p, uRed, uTrailRed, vec3(1.0, 0.015, 0.05), -1.0, base);
     if (uPurple.w > 0.01) add += purpleFx(p, base);
     if (uInfinity.w > 0.01) add += infinityFx(p);
     if (uFistCharge > 0.01) {

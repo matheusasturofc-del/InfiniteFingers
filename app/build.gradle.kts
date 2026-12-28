@@ -11,8 +11,8 @@ android {
         applicationId = "app.infinitefingers"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.3"
+        versionCode = 6
+        versionName = "1.4"
         // -Pabi=x86_64 gera um APK para emulador.
         ndk { abiFilters += (findProperty("abi") as String? ?: "arm64-v8a,armeabi-v7a").split(",") }
     }
