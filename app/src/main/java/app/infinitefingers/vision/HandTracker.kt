@@ -2,11 +2,18 @@ package app.infinitefingers.vision
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
 import android.util.Log
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import app.infinitefingers.engine.Hand
+import app.infinitefingers.engine.HandFilter
 import app.infinitefingers.gl.coverCrop
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
@@ -17,6 +24,7 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.roundToInt
 
 /**
  * Acha a mão (e, com o domínio aberto, a silhueta da pessoa) em cada quadro.
@@ -35,6 +43,8 @@ class HandTracker(
     private var hands: HandLandmarker? = null
     private var segmenter: ImageSegmenter? = null
     private var lastTs = 0L
+    private val filter = HandFilter()
+    private val startedAt = android.os.SystemClock.uptimeMillis()
     private var previousMask = ByteArray(0)
     private var maskAt = 0L
     private var failed = false
@@ -44,7 +54,8 @@ class HandTracker(
             context, HandLandmarker.HandLandmarkerOptions.builder()
                 .setBaseOptions(BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build())
                 .setRunningMode(RunningMode.VIDEO).setNumHands(1)
-                .setMinHandDetectionConfidence(.5f).setMinTrackingConfidence(.5f).setMinHandPresenceConfidence(.5f)
+                // Abaixo do padrão (.5) para não perder a mão borrada ou no escuro; o HandFilter barra os enganos.
+                .setMinHandDetectionConfidence(.4f).setMinTrackingConfidence(.3f).setMinHandPresenceConfidence(.3f)
                 .build()
         )
         segmenter = ImageSegmenter.createFromOptions(
@@ -64,7 +75,8 @@ class HandTracker(
             val ts = maxOf(android.os.SystemClock.uptimeMillis(), lastTs + 1).also { lastTs = it }
             val aspect = viewAspect()
             val crop = coverCrop(upright.height.toFloat() / upright.width, aspect)
-            onHand(detect(img, ts, aspect, crop))
+            val found = detect(img, ts, aspect, crop)
+            if (found == null) onHand(null) else filter.next((ts - startedAt) / 1000f, found)?.let(onHand)
             if (wantsMask()) segment(img, ts, crop)
         } catch (e: Throwable) {
             Log.e("HandTracker", "análise", e)
@@ -75,14 +87,34 @@ class HandTracker(
         }
     }
 
-    /** Imagem em pé e espelhada como a prévia. */
+    /** Imagem em pé e espelhada como a prévia; no escuro, clareada só para o detector. */
     private fun toUpright(p: ImageProxy): Bitmap {
         val b = p.toBitmap()
         val m = Matrix().apply {
             postRotate(p.imageInfo.rotationDegrees.toFloat())
             if (mirror) postScale(-1f, 1f)
         }
-        return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, false)
+        val light = brightness(b)
+        if (light >= DARK) return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, false)
+        val gain = minOf(MAX_GAIN, TARGET / maxOf(light, 1f))
+        val area = RectF(0f, 0f, b.width.toFloat(), b.height.toFloat()).also { m.mapRect(it) }
+        m.postTranslate(-area.left, -area.top)
+        val out = Bitmap.createBitmap(area.width().roundToInt(), area.height().roundToInt(), Bitmap.Config.ARGB_8888)
+        val paint = Paint().apply {
+            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(gain, gain, gain, 1f) })
+        }
+        Canvas(out).drawBitmap(b, m, paint)
+        return out
+    }
+
+    /** Brilho médio (0..255) numa grade de amostras. */
+    private fun brightness(b: Bitmap): Float {
+        var sum = 0; val n = 16
+        for (y in 0 until n) for (x in 0 until n) {
+            val c = b.getPixel((x * 2 + 1) * b.width / (n * 2), (y * 2 + 1) * b.height / (n * 2))
+            sum += Color.red(c) + Color.green(c) + Color.blue(c)
+        }
+        return sum / (3f * n * n)
     }
 
     private fun detect(img: MPImage, ts: Long, aspect: Float, crop: FloatArray): Hand? {
@@ -119,4 +151,10 @@ class HandTracker(
     }
 
     override fun close() { hands?.close(); segmenter?.close(); hands = null; segmenter = null; failed = true }
+
+    private companion object {
+        const val DARK = 80f
+        const val TARGET = 90f
+        const val MAX_GAIN = 4f
+    }
 }

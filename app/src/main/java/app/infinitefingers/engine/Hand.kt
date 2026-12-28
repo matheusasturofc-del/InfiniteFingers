@@ -23,7 +23,7 @@ enum class Pose { NONE, ONE, TWO_APART, TWO_JOINED, CROSSED, OPEN, FIST }
  * [world]: x,y,z intercalados em metros. As dobras dos dedos são medidas aqui, em 3D,
  * porque em 2D um dedo apontado para a câmera parece dobrado.
  */
-class Hand(private val screen: FloatArray, private val world: FloatArray) {
+class Hand(internal val screen: FloatArray, internal val world: FloatArray) {
     fun p(i: Int) = V2(screen[i * 2], screen[i * 2 + 1])
 
     val scale: Float = max((p(0) - p(9)).len(), (p(5) - p(17)).len() * 1.3f).coerceAtLeast(1e-3f)
