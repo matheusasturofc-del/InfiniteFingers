@@ -30,6 +30,7 @@ Requer Android 10 ou mais novo. Tudo roda no aparelho, sem internet.
 - `vision/HandTracker`: MediaPipe acha os 21 pontos da mão; com o domínio aberto, também recorta a pessoa do fundo.
 - `engine/`: classifica a pose e roda a máquina de estados das técnicas. Kotlin puro, testável sem celular. Os limiares de gesto ficam aqui.
 - `gl/FxRenderer`: câmera → efeitos → tela e vídeo, numa thread de OpenGL ES 3. Baixa a resolução sozinho em aparelhos lentos.
+- `gl/Quality`: escolhe o modo leve (30 qps, shader enxuto) no Galaxy A31 e em aparelhos com pouca memória.
 - `assets/shaders/effects.frag`: o visual de todos os efeitos.
 - `audio/SoundBank`: sons sintetizados no aparelho.
 

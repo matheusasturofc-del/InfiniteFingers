@@ -16,7 +16,12 @@ uniform vec2 uFist, uMaskCrop;
 uniform vec2 uTrailBlue[6];
 uniform vec2 uTrailRed[6];
 
-const float PI = 3.14159265;
+// Modo leve (GPU fraca): mesma aparência, com menos camadas de ruído e partículas.
+#ifdef LITE
+const int OCTAVES = 3; const float SPARKS = 7.0, SHARDS = 12.0, BOLTS = 0.6;
+#else
+const int OCTAVES = 4; const float SPARKS = 14.0, SHARDS = 22.0, BOLTS = 1.0;
+#endif
 const float TAU = 6.2831853;
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -27,7 +32,7 @@ float noise(vec2 p) {
 }
 float fbm(vec2 p) {
     float a = 0.5, s = 0.0;
-    for (int i = 0; i < 4; i++) { s += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
+    for (int i = 0; i < OCTAVES; i++) { s += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
     return s;
 }
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
@@ -62,6 +67,7 @@ float ring(vec2 d, float r, float amp, float width, float seed) {
 float bolts(vec2 d, float reach, float count, float seed) {
     float l = length(d), s = 0.0, tick = floor(uTime * 14.0);
     if (l > reach * 1.4) return 0.0;
+    count = ceil(count * BOLTS);
     for (float i = 0.0; i < count; i++) {
         float h = hash(vec2(i + seed, tick));
         vec2 q = rot((i + h) / count * TAU) * d;
@@ -148,7 +154,7 @@ vec3 purpleFx(vec2 p, inout vec3 base) {
         c += vec3(1) * smoothstep(0.075, 0.04, l) * 1.5;
     }
     // Partículas sendo sugadas para o centro.
-    if (l < 2.0) for (float k = 0.0; k < 14.0; k++) {
+    if (l < 2.0) for (float k = 0.0; k < SPARKS; k++) {
         float h = hash(vec2(k, 5.0)), t = fract(uTime * (0.6 + 0.5 * h) + h * 7.0);
         float a = h * TAU * 5.0 + t * 2.5;
         vec2 q = vec2(cos(a), sin(a)) * (1.0 - t) * 1.5;
@@ -174,7 +180,7 @@ vec3 boomFx(vec2 p, inout vec3 base) {
     }
     c += vec3(1.0, 0.9, 1.0) * exp(-t * 9.0) * 0.6;
     float dark = 0.0;
-    for (float k = 0.0; k < 22.0; k++) {
+    for (float k = 0.0; k < SHARDS; k++) {
         vec2 h = hash2(vec2(k, 2.0));
         float a = h.x * TAU, v = 0.35 + 1.3 * h.y;
         vec2 q = d - vec2(cos(a), sin(a)) * v * grow * 0.9 - vec2(0, 0.22 * t * t);

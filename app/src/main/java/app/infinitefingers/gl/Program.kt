@@ -3,13 +3,14 @@ package app.infinitefingers.gl
 import android.content.res.AssetManager
 import android.opengl.GLES30.*
 
-class Program(assets: AssetManager, fragment: String) {
+class Program(assets: AssetManager, fragment: String, define: String? = null) {
     private val id = glCreateProgram()
     private val locations = HashMap<String, Int>()
 
     init {
         val shaders = listOf(GL_VERTEX_SHADER to "quad.vert", GL_FRAGMENT_SHADER to fragment).map { (type, file) ->
             val src = assets.open("shaders/$file").bufferedReader().use { it.readText() }
+                .let { if (define != null && type == GL_FRAGMENT_SHADER) it.replaceFirst("\n", "\n#define $define\n") else it }
             glCreateShader(type).also { s ->
                 glShaderSource(s, src); glCompileShader(s)
                 val ok = IntArray(1); glGetShaderiv(s, GL_COMPILE_STATUS, ok, 0)

@@ -11,8 +11,8 @@ android {
         applicationId = "app.infinitefingers"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.1"
         // -Pabi=x86_64 gera um APK para emulador.
         ndk { abiFilters += (findProperty("abi") as String? ?: "arm64-v8a,armeabi-v7a").split(",") }
     }
@@ -34,6 +34,9 @@ android {
     buildTypes {
         release { signingConfig = signingConfigs.getByName("debug") }
     }
+
+    // Bibliotecas comprimidas: APK bem menor para baixar.
+    packaging { jniLibs.useLegacyPackaging = true }
 
     buildFeatures { viewBinding = true }
     androidResources { noCompress += listOf("task", "tflite") }

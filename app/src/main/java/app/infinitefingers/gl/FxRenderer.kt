@@ -57,7 +57,8 @@ class FxRenderer(
     private var screenH = 0
     private var camTarget: Target? = null
     private var fxTarget: Target? = null
-    private var renderWidth = 720
+    private val quality = Quality.of(context)
+    private var renderWidth = quality.renderWidth
 
     private var oesTex = 0
     private var maskTex = 0
@@ -92,7 +93,7 @@ class FxRenderer(
             try {
                 egl = Egl()
                 cameraPass = Program(context.assets, "camera.frag")
-                effects = Program(context.assets, "effects.frag")
+                effects = Program(context.assets, "effects.frag", if (quality.lite) "LITE" else null)
                 copy = Program(context.assets, "copy.frag")
                 oesTex = newTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)
                 maskTex = newTexture(GL_TEXTURE_2D)
@@ -186,8 +187,8 @@ class FxRenderer(
         handler.post {
             val ok = runCatching {
                 check(ready && screen != null && recorder == null)
-                recW = 720; recH = (720 * viewAspect / 16).roundToInt() * 16
-                val r = VideoRecorder(context, recW, recH, mic)
+                recW = quality.videoWidth; recH = (recW * viewAspect / 16).roundToInt() * 16
+                val r = VideoRecorder(context, recW, recH, mic, quality.videoBitrate)
                 recorder = r; recorderSurface = egl.window(r.surface); lastRecorded = 0
             }.onFailure { Log.e(TAG, "gravação", it) }.isSuccess
             main.post { started(ok) }
@@ -209,8 +210,8 @@ class FxRenderer(
     override fun doFrame(vsync: Long) {
         val out = screen ?: return
         Choreographer.getInstance().postFrameCallback(this)
-        // Telas de 90/120 Hz: ~60 quadros por segundo bastam e poupam bateria.
-        if (lastFrame != 0L && vsync - lastFrame < 12_000_000L) return
+        // Limita os quadros (60/s, ou 30/s no modo leve), mesmo em telas de 90/120 Hz.
+        if (lastFrame != 0L && vsync - lastFrame < quality.frameNanos) return
         val dt = if (lastFrame == 0L) 1 / 60f else ((vsync - lastFrame) / 1e9f).coerceIn(.001f, .1f)
         lastFrame = vsync
 
@@ -244,11 +245,11 @@ class FxRenderer(
         }
     }
 
-    /** Reduz a resolução dos efeitos se o aparelho passar 1,5 s abaixo de ~35 qps. */
+    /** Reduz a resolução dos efeitos se o aparelho passar 1,5 s com quadros lentos demais. */
     private fun adaptQuality(dt: Float) {
-        slowTime = if (dt > 1 / 35f) slowTime + dt else (slowTime - dt * 2).coerceAtLeast(0f)
-        if (slowTime > 1.5f && renderWidth > 360) {
-            slowTime = 0f; renderWidth = if (renderWidth > 540) 540 else 360
+        slowTime = if (dt > quality.slowSeconds) slowTime + dt else (slowTime - dt * 2).coerceAtLeast(0f)
+        if (slowTime > 1.5f && renderWidth > quality.minWidth) {
+            slowTime = 0f; renderWidth = (renderWidth * 3 / 4).coerceAtLeast(quality.minWidth)
             allocate()
             Log.i(TAG, "qualidade -> $renderWidth")
         }

@@ -9,7 +9,7 @@ import android.provider.MediaStore
 import android.view.Surface
 
 /** Grava em Filmes/InfiniteFingers o que for desenhado em [surface]. */
-class VideoRecorder(private val context: Context, w: Int, h: Int, mic: Boolean) {
+class VideoRecorder(private val context: Context, w: Int, h: Int, mic: Boolean, bitrate: Int) {
     private val uri: Uri = checkNotNull(
         context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, "IF_${System.currentTimeMillis()}.mp4")
@@ -32,7 +32,7 @@ class VideoRecorder(private val context: Context, w: Int, h: Int, mic: Boolean) 
                 rec.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
                 rec.setVideoSize(w, h)
                 rec.setVideoFrameRate(30)
-                rec.setVideoEncodingBitRate(12_000_000)
+                rec.setVideoEncodingBitRate(bitrate)
                 if (mic) {
                     rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                     rec.setAudioSamplingRate(44_100)
