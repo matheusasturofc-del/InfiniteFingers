@@ -285,19 +285,26 @@ class MainActivity : ComponentActivity() {
         ui.torch.isVisible = camera?.cameraInfo?.hasFlashUnit() == true
     }
 
-    /** Destaca o próximo gesto a fazer. */
+    /** Destaca os próximos gestos possíveis. */
     private fun showPhase(p: Phase) {
-        val next = when (p) { Phase.IDLE -> 0; Phase.BLUE -> 1; Phase.BOTH -> 2; Phase.FUSING, Phase.CHARGED -> 3; else -> -1 }
+        val next = when (p) {
+            Phase.IDLE -> setOf(0)
+            Phase.BLUE, Phase.RED -> setOf(1, 3)
+            Phase.BOTH -> setOf(2)
+            Phase.FUSING, Phase.CHARGED -> setOf(3)
+            else -> emptySet()
+        }
         listOf(ui.step1, ui.step2, ui.step3, ui.step4).forEachIndexed { i, v ->
-            v.isSelected = i == next
-            v.alpha = if (i == next) 1f else .6f
+            v.isSelected = i in next
+            v.alpha = if (i in next) 1f else .6f
         }
     }
 
     private fun onSfx(s: Sfx) {
         sounds.play(s)
         val (ms, force) = when (s) {
-            Sfx.BOOM, Sfx.FLASH -> 350L to 255
+            Sfx.BOOM, Sfx.RED_BOOM, Sfx.FLASH -> 350L to 255
+            Sfx.BLUE_BOOM -> 500L to 130
             Sfx.DOMAIN -> 600L to 200
             Sfx.FIRE -> 90L to 220
             Sfx.FUSE -> 60L to 140
@@ -311,16 +318,21 @@ class MainActivity : ComponentActivity() {
     private fun showHelp() {
         AlertDialog.Builder(this).setTitle("Técnicas").setMessage(
             """
-            🟣 ROXO
-            1. Levante o indicador: nasce o azul.
-            2. Levante o médio: nasce o vermelho.
-            3. Junte os dois dedos: eles se fundem.
-            4. Sacuda a mão (ou toque na tela) para disparar. Ele vai para onde os dedos apontam.
+            🔵 AZUL (atrai)
+            Levante só o indicador e sacuda a mão: ele puxa tudo para o centro e implode.
+
+            🔴 VERMELHO (repele)
+            Levante indicador e médio já coladinhos e sacuda: explosão que empurra tudo.
+
+            🟣 VAZIO ROXO
+            Levante o indicador, depois o médio separado, junte os dois e sacuda.
+
+            Tocar na tela também dispara. O tiro vai para onde os dedos apontam.
 
             🌌 EXPANSÃO DE DOMÍNIO
-            Cruze o médio sobre o indicador e segure, ou use o botão.
+            Com os outros dedos fechados, cruze o médio sobre o indicador e segure meio segundo. O botão também abre.
 
-            🔵 INFINITO
+            🛡️ INFINITO
             Mão aberta, dedos separados: ergue a barreira.
 
             ⚫ RAIO NEGRO

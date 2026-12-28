@@ -35,6 +35,8 @@ class HandTracker(
     private var hands: HandLandmarker? = null
     private var segmenter: ImageSegmenter? = null
     private var lastTs = 0L
+    private var previousMask = ByteArray(0)
+    private var maskAt = 0L
     private var failed = false
 
     private fun load() {
@@ -103,9 +105,16 @@ class HandTracker(
         // Metade da resolução basta: a borda é suavizada no shader.
         val w = mask.width / 2; val h = mask.height / 2
         val out = ByteBuffer.allocateDirect(w * h)
-        for (y in 0 until h) for (x in 0 until w)
-            out.put((src.get(y * 2 * mask.width + x * 2) * 255f).toInt().coerceIn(0, 255).toByte())
-        out.rewind()
+        val old = previousMask.takeIf { it.size == w * h && ts - maskAt < 400 }
+        val now = ByteArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            val v = (src.get(y * 2 * mask.width + x * 2) * 255f).toInt().coerceIn(0, 255)
+            // Média com o quadro anterior: tira o tremido da borda.
+            now[i] = (if (old == null) v else (v + (old[i].toInt() and 255)) / 2).toByte()
+        }
+        out.put(now); out.rewind()
+        previousMask = now; maskAt = ts
         onMask(out, w, h, crop)
     }
 

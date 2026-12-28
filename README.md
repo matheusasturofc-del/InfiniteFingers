@@ -4,15 +4,14 @@ App Android que enxerga sua mão pela câmera e solta técnicas com efeitos espe
 
 | Técnica | Gesto |
 |---|---|
-| **Azul** | Levante o indicador |
-| **Vermelho** | Levante também o médio |
-| **Roxo** | Junte os dois dedos; carrega enquanto segura |
-| **Disparo** | Sacuda a mão ou toque na tela; sai para onde os dedos apontam |
-| **Expansão de domínio** | Cruze o médio sobre o indicador e segure, ou use o botão |
+| **Azul** (atrai) | Só o indicador erguido; sacuda para lançar |
+| **Vermelho** (repele) | Indicador e médio erguidos já colados; sacuda para lançar |
+| **Vazio roxo** | Indicador, depois o médio separado, junte os dois e sacuda |
+| **Expansão de domínio** | Cruze o médio sobre o indicador por meio segundo, ou use o botão |
 | **Infinito** | Mão aberta, dedos separados |
 | **Raio negro** | Feche o punho até faiscar e dê um soco |
 
-O roxo tem quatro estilos: Cinemático, Relâmpago, Vazio e Galáxia.
+Tocar na tela também dispara, e o tiro vai para onde os dedos apontam. O roxo tem quatro estilos: Cinemático, Relâmpago, Vazio e Galáxia.
 
 ## Compilar
 

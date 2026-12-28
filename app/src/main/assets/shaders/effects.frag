@@ -8,6 +8,7 @@ out vec4 o;
 uniform sampler2D uCam;
 uniform sampler2D uMask;      // pessoa (1) x fundo (0)
 uniform float uAspect, uTime, uCharge, uFistCharge, uHasMask;
+uniform int uTech;            // golpe em uBoom: 0 roxo, 1 azul, 2 vermelho
 uniform int uStyle;           // 0 cinemático, 1 relâmpago, 2 vazio, 3 galáxia
 uniform vec4 uBlue, uRed, uPurple, uInfinity;   // x, y, raio, intensidade
 uniform vec4 uBoom, uFlash;                     // x, y, tempo, ligado
@@ -193,6 +194,72 @@ vec3 boomFx(vec2 p, inout vec3 base) {
     return c;
 }
 
+// Quanto o azul está puxando agora: cresce, segura e some na implosão.
+float pull(float t) { return smoothstep(0.0, 0.5, t) * smoothstep(1.55, 1.42, t); }
+
+const vec3 AZURE = vec3(0.04, 0.22, 1.0);
+
+// Lapso azul: vórtice que suga tudo e implode.
+vec3 blueBoomFx(vec2 p, inout vec3 base) {
+    float t = uBoom.z, k = pull(t); vec2 d = p - uBoom.xy; float R = 0.3, l = length(d) / R;
+    base = mix(base, base * vec3(0.4, 0.55, 0.95) + vec3(0.0, 0.01, 0.06), 0.75 * max(k, smoothstep(1.9, 1.5, t) * step(1.4, t)));
+    vec3 c = vec3(0);
+    if (l < 5.0) {
+        float a = atan(d.y, d.x), tw = 3.4 * log(l + 0.1);
+        float arm = pow(0.5 + 0.5 * cos(3.0 * a + 3.0 * tw + uTime * 9.0), 4.0);
+        float dust = fbm(rot(uTime * 2.5 + tw) * d / R * 3.0);
+        c += mix(AZURE, vec3(0.6, 0.85, 1.0), arm * exp(-l)) * (arm * 1.3 + 0.35) * dust * exp(-l * 0.95) * 4.0;
+        c += AZURE * exp(-l * 1.3) * 1.3;
+        c += vec3(0.75, 0.9, 1.0) * exp(-abs(l - 0.36 - 0.03 * sin(uTime * 20.0)) * 22.0) * 0.9;
+        c += vec3(1) * smoothstep(0.26, 0.12, l) * 2.0;
+        // Ondas correndo para dentro.
+        c += AZURE * pow(0.5 + 0.5 * sin(l * 9.0 + uTime * 16.0), 10.0) * exp(-l * 0.9) * 0.8;
+    }
+    // Destroços caindo em espiral para o centro.
+    float dark = 0.0;
+    for (float i = 0.0; i < SHARDS; i++) {
+        vec2 h = hash2(vec2(i, 8.0));
+        float f = fract(t * (0.7 + 0.5 * h.y) + h.x), r = (1.0 - f * f) * (0.55 + 0.7 * h.y), a = h.x * TAU + f * f * 4.0;
+        vec2 q = rot(a + t * 6.0) * (d - vec2(cos(a), sin(a)) * r);
+        float s = 0.004 + 0.009 * h.y * (1.0 - f);
+        dark = max(dark, smoothstep(0.003, 0.0, abs(q.x) + abs(q.y) * 0.6 - s) * smoothstep(0.0, 0.1, f));
+    }
+    base *= 1.0 - dark * k; c *= (1.0 - dark * 0.9) * k;
+    // Implosão: tudo fecha num ponto e escapa um anel.
+    float e = t - 1.45;
+    if (e > -0.1) {
+        float dl = length(d), glow = exp(-abs(e) * 9.0);
+        c += vec3(0.75, 0.88, 1.0) * exp(-dl * dl * 40.0) * glow * 3.0 + AZURE * exp(-dl * 4.0) * glow * 1.6;
+        if (e > 0.0) c += mix(AZURE, vec3(1), 0.35) * ring(d, e * 2.4, 0.03, 0.006, 2.0) * smoothstep(0.42, 0.0, e);
+    }
+    return c;
+}
+
+// Reversão vermelha: estouro que empurra tudo para fora.
+vec3 redBoomFx(vec2 p, inout vec3 base) {
+    float t = uBoom.z; vec2 d = p - uBoom.xy; float l = length(d);
+    float fade = smoothstep(1.3, 0.35, t), grow = 1.0 - exp(-t * 9.0);
+    vec3 RED = vec3(1.0, 0.0, 0.015);
+    base = mix(base, base * vec3(0.75, 0.2, 0.2) + vec3(0.06, 0.0, 0.0), fade * 0.85);
+    vec3 c = RED * exp(-l * 3.2) * 1.5;
+    float core = 0.2 * grow * (1.0 - 0.6 * smoothstep(0.15, 1.0, t));
+    c += vec3(1.0, 0.85, 0.8) * smoothstep(core * 1.3, core * 0.5, l) * 2.2;
+    c += mix(RED, vec3(1.0, 0.4, 0.2), 0.15) * rays(d, 0.0, 15.0) * exp(-l * 1.5) * smoothstep(t * 0.5 - 0.15, t * 0.5 + 0.1, l) * 2.2;
+    float fire = fbm(d * 9.0 / (0.4 + grow) - vec2(0.0, uTime * 2.0));
+    c += vec3(1.0, 0.1, 0.02) * fire * fire * smoothstep(0.55 * grow, 0.1 * grow, l) * 2.6;
+    for (float k = 0.0; k < 2.0; k++) {
+        float r = (t - k * 0.07) * 2.1;
+        if (r > 0.0) c += mix(RED, vec3(1.0, 0.7, 0.6), 0.35) * ring(d, r, 0.035, 0.009, 5.0 + k * 8.0) * smoothstep(1.7, 0.3, r);
+    }
+    for (float i = 0.0; i < SPARKS; i++) {
+        vec2 h = hash2(vec2(i, 21.0)); float a = h.x * TAU; vec2 n = vec2(cos(a), sin(a));
+        float r = grow * (0.35 + 0.9 * h.y);
+        c += vec3(1.0, 0.35, 0.2) * 0.0035 / (seg(d, n * r * 0.86, n * r) + 0.0025) * 0.5;
+    }
+    c += vec3(1.0, 0.6, 0.55) * exp(-t * 16.0) * 0.7;
+    return c * fade;
+}
+
 // Barreira: hexágonos numa cúpula que refrata a imagem.
 vec3 infinityFx(vec2 p) {
     vec2 d = p - uInfinity.xy; float R = uInfinity.z, l = length(d) / R, i = uInfinity.w;
@@ -275,7 +342,8 @@ void main() {
     vec2 p = vec2(vUv.x, (1.0 - vUv.y) * uAspect);
 
     // Tremor de câmera em impactos.
-    float shake = uBoom.w * exp(-uBoom.z * 3.5) * 0.02 + uFlash.w * exp(-uFlash.z * 7.0) * 0.025
+    float hit = uTech == 1 ? pull(uBoom.z) * 0.25 + exp(-abs(uBoom.z - 1.45) * 8.0) * 0.8 : exp(-uBoom.z * 3.5);
+    float shake = uBoom.w * hit * 0.02 + uFlash.w * exp(-uFlash.z * 7.0) * 0.025
         + uPurple.w * uCharge * 0.0018;
     if (uDomain.w > 0.0) shake += 0.012 * exp(-abs(uDomain.w - 0.5) * 5.0);
     float sk = floor(uTime * 40.0);
@@ -291,7 +359,18 @@ void main() {
         vec2 d = p - uInfinity.xy; float l = length(d) / uInfinity.z;
         if (l < 1.0) s -= d * (0.16 * l * l + 0.025 * sin(l * 22.0 - uTime * 6.0)) * uInfinity.w;
     }
-    if (uBoom.w > 0.0) {
+    // O azul dobra a imagem para dentro já em voo; o vermelho empurra para fora.
+    if (uBlue.w > 0.01) { vec2 d = p - uBlue.xy; float l = length(d) / (uBlue.z * 3.2); s += d * exp(-l * l * 2.0) * 0.45 * uBlue.w; }
+    if (uRed.w > 0.01) { vec2 d = p - uRed.xy; float l = length(d) / (uRed.z * 3.2); s -= d * exp(-l * l * 2.0) * 0.35 * uRed.w; }
+    if (uBoom.w > 0.0 && uTech == 1) {
+        vec2 d = p - uBoom.xy; float l = length(d), k = pull(uBoom.z);
+        s = uBoom.xy + rot(-1.6 * k * exp(-l * 3.5)) * d * (1.0 + 1.5 * k * exp(-l * 2.8));
+        ca = 0.006 * k;
+    } else if (uBoom.w > 0.0 && uTech == 2) {
+        vec2 d = p - uBoom.xy; float l = length(d), w = l - uBoom.z * 2.1;
+        s -= d / max(l, 1e-3) * (exp(-w * w * 45.0) * 0.13 + 0.12 * exp(-l * 3.0)) * exp(-uBoom.z * 2.2);
+        ca = 0.022 * exp(-uBoom.z * 4.0);
+    } else if (uBoom.w > 0.0) {
         vec2 d = p - uBoom.xy; float l = length(d), w = l - uBoom.z * 1.3;
         s -= d / max(l, 1e-3) * exp(-w * w * 60.0) * 0.07 * exp(-uBoom.z * 1.2);
         ca = 0.012 * exp(-uBoom.z * 3.0);
@@ -306,10 +385,19 @@ void main() {
         float k = uDomain.z * uDomain.z * (3.0 - 2.0 * uDomain.z);
         vec2 d = p - uDomain.xy; float r = k * 2.6;
         float inside = smoothstep(r, r - 0.03, length(d) + 0.05 * (noise(d * 12.0 + uTime) - 0.5));
-        float person = uHasMask * smoothstep(0.35, 0.7, texture(uMask, (vec2(s.x, s.y / uAspect) - 0.5) * uMaskCrop + 0.5).r);
-        vec3 lit = base * vec3(0.72, 0.7, 1.08) + vec3(0.02, 0.01, 0.06);
-        vec3 w = mix(voidWorld(p), lit, person);
-        base = mix(base, w, inside);
+        // Recorte largo e borrado, só para clarear quem está na frente: o domínio é translúcido,
+        // então um erro da silhueta vira uma variação suave em vez de um buraco.
+        float m = 0.0;
+        for (int i = 0; i < 4; i++) {
+            vec2 o4 = vec2(i < 2 ? -0.018 : 0.018, (i & 1) == 0 ? -0.018 : 0.018);
+            m += 0.25 * texture(uMask, (vec2(s.x + o4.x, (s.y + o4.y) / uAspect) - 0.5) * uMaskCrop + 0.5).r;
+        }
+        float person = uHasMask * smoothstep(0.15, 0.85, m);
+        vec3 lit = base * vec3(0.78, 0.78, 1.05);
+        vec3 world = 1.0 - exp(-voidWorld(p) * 1.2);
+        // Camada de luz: a câmera escurece e continua visível atrás das estrelas.
+        vec3 w = lit * mix(0.5, 0.92, person); vec3 v = world * mix(0.8, 0.22, person);
+        base = mix(base, w + v - w * v, inside);
         add += mix(vec3(0.4, 0.5, 1.0), vec3(1), 0.4) * exp(-abs(length(d) - r) * 22.0) * (1.0 - smoothstep(0.85, 1.0, uDomain.z)) * 1.6;
         if (uDomain.w < 0.6) add += vec3(0.9, 0.92, 1.0) * exp(-uDomain.w * 9.0) * 0.8;
     }
@@ -325,7 +413,7 @@ void main() {
         add += BLOOD * (b * 0.7 + exp(-l * 11.0) * 0.45 * uFistCharge);
     }
     if (uFlash.w > 0.0) add += flashFx(p, base);
-    if (uBoom.w > 0.0) add += boomFx(p, base);
+    if (uBoom.w > 0.0) add += uTech == 1 ? blueBoomFx(p, base) : uTech == 2 ? redBoomFx(p, base) : boomFx(p, base);
 
     // Mistura de luz com ombro suave, para o brilho estourar para branco sem perder a cor.
     add = max(add, 0.0);

@@ -72,6 +72,47 @@ class TechniqueEngineTest {
         assertEquals(listOf(Sfx.BLUE, Sfx.RED, Sfx.FUSE, Sfx.FIRE, Sfx.BOOM), sounds)
     }
 
+    /** Sacode a mão mantendo a pose. */
+    private fun flick(index: Boolean, middle: Boolean, tilt: Pair<Float, Float>) =
+        run(.2f) { t -> hand(index, middle, tilt = tilt, cy = 1.2f - t * 3f) }
+
+    @Test fun blueAlone() {
+        run(.8f) { one() }; flick(true, false, -.25f to .25f)
+        run(.7f) { null }
+        assertEquals(Phase.BOOM, engine.phase)
+        assertEquals(Tech.BLUE, engine.frame.tech)
+        assertEquals(listOf(Sfx.BLUE, Sfx.FIRE, Sfx.BLUE_BOOM), sounds)
+    }
+
+    @Test fun redAlone() {
+        run(1f) { joined() }
+        assertEquals(Phase.RED, engine.phase)
+        flick(true, true, .1f to -.02f); run(.3f) { null }
+        assertEquals(Tech.RED, engine.frame.tech)
+        assertTrue(Sfx.RED_BOOM in sounds)
+        assertFalse(Sfx.BLUE in sounds)
+    }
+
+    @Test fun raisingSecondFingerDoesNotFireBlue() {
+        run(.8f) { one() }
+        run(.6f) { t -> hand(true, true, cx = .5f + minOf(t, .1f) * 1.2f) }
+        assertEquals(Phase.BOTH, engine.phase)
+    }
+
+    @Test fun domainOpensWithFlickeryDetection() {
+        var n = 0
+        run(1.2f) { if (n++ % 3 == 0) joined() else hand(true, true, tilt = .35f to -.35f) }
+        assertTrue(engine.domainActive)
+    }
+
+    @Test fun briefOverlapWhileFusingKeepsPurple() {
+        run(.5f) { one() }; run(.5f) { apart() }; run(.4f) { joined() }
+        run(.6f) { hand(true, true, tilt = .35f to -.35f) }
+        run(1f) { joined() }
+        assertFalse(engine.domainActive)
+        assertEquals(Phase.CHARGED, engine.phase)
+    }
+
     @Test fun steadyHandDoesNotFire() {
         chargePurple()
         run(4f) { t -> hand(true, true, tilt = .1f to -.02f, cx = .5f + .03f * sin(t * 6)) }

@@ -6,9 +6,13 @@ import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
 
-enum class Phase { IDLE, BLUE, BOTH, FUSING, CHARGED, SHOT, BOOM }
+/** BLUE e RED: uma esfera só. BOTH: as duas, prontas para fundir. */
+enum class Phase { IDLE, BLUE, RED, BOTH, FUSING, CHARGED, SHOT, BOOM }
 
-enum class Sfx { BLUE, RED, FUSE, FIRE, BOOM, INFINITY, FLASH, DOMAIN }
+/** O que foi disparado: azul atrai (implosão), vermelho repele, roxo apaga. */
+enum class Tech(val travel: Float, val blast: Float) { PURPLE(.4f, 1.8f), BLUE(.55f, 1.9f), RED(.22f, 1.3f) }
+
+enum class Sfx { BLUE, RED, FUSE, FIRE, BOOM, BLUE_BOOM, RED_BOOM, INFINITY, FLASH, DOMAIN }
 
 /** Tudo que o shader precisa para desenhar um quadro. Posições no espaço da tela (ver [Hand]). */
 class FxFrame {
@@ -25,6 +29,7 @@ class FxFrame {
     val trailBlue = FloatArray(TRAIL * 2)
     val trailRed = FloatArray(TRAIL * 2)
     var charge = 0f
+    var tech = Tech.PURPLE
     /** Energia negra acumulando no punho fechado, 0..1 */
     var fistCharge = 0f
     val fist = FloatArray(2)
@@ -56,7 +61,9 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
     private var pose = Pose.NONE
     private var poseAt = 0f
     private var poseSeenAt = 0f
-    private var crossedLatch = false
+    /** Tempo acumulado de dedos cruzados; tolera quadros em que o rastreio se confunde. */
+    private var crossed = 0f
+    private var tech = Tech.PURPLE
 
     private val blue = Orb()
     private val red = Orb()
@@ -99,7 +106,9 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
     fun onHand(h: Hand?) {
         if (h == null) {
             // Numa sacudida rápida o borrão faz a mão sumir: isso também conta como disparo.
-            if (phase == Phase.CHARGED && now - phaseAt > MIN_CHARGE && speed > LOST_FLICK && lostInside()) fire()
+            val armed = phase == Phase.CHARGED && now - phaseAt > MIN_CHARGE ||
+                (phase == Phase.BLUE || phase == Phase.RED) && now - phaseAt > MIN_SINGLE
+            if (armed && speed > LOST_FLICK && lostInside()) fire()
             speed = 0f; prevTip = null; prevPalm = null
             return
         }
@@ -120,11 +129,15 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
         if (h.pose != pose) {
             // Tolera falhas curtas de classificação antes de trocar de pose.
             if (h.pose != Pose.NONE || now - poseSeenAt > .15f) {
-                pose = h.pose; poseAt = now; poseSeenAt = now; crossedLatch = false
+                pose = h.pose; poseAt = now; poseSeenAt = now
             }
         } else poseSeenAt = now
 
         if (phase == Phase.CHARGED && now - phaseAt > MIN_CHARGE && speed > FLICK) fire()
+        if ((phase == Phase.BLUE || phase == Phase.RED) && now - phaseAt > MIN_SINGLE && held() > MIN_SINGLE &&
+            h.pose == pose && speed > FLICK_SINGLE
+        ) fire()
+        crossed = if (h.pose == Pose.CROSSED) crossed + dt.coerceIn(0f, .15f) else (crossed - dt * .7f).coerceAtLeast(0f)
         if (phase == Phase.IDLE && fistCharge >= 1f && palmSpeed > PUNCH) {
             fistCharge = 0f; flashAt = now; flashPos = h.palm
             cooldownUntil = now + .8f
@@ -132,8 +145,9 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
         }
     }
 
-    /** Dispara o roxo manualmente (toque na tela). */
-    fun tapFire(): Boolean = (phase == Phase.CHARGED).also { if (it) fire() }
+    /** Dispara manualmente a esfera que estiver pronta (toque na tela). */
+    fun tapFire(): Boolean =
+        (phase == Phase.CHARGED || phase == Phase.BLUE || phase == Phase.RED).also { if (it) fire() }
 
     fun toggleDomain() {
         if (domainT < 0f) openDomain(hand?.takeIf { present() }?.middleTip ?: V2(.5f, aspect * .45f))
@@ -152,10 +166,12 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
     private fun go(p: Phase) { phase = p; phaseAt = now }
 
     private fun fire() {
-        val aim = hand?.aim ?: V2(0f, -1f)
-        shotFrom = purple
+        tech = when (phase) { Phase.BLUE -> Tech.BLUE; Phase.RED -> Tech.RED; else -> Tech.PURPLE }
+        val h = hand
+        val aim = (if (tech == Tech.BLUE) h?.indexDir else h?.aim) ?: V2(0f, -1f)
+        shotFrom = when (tech) { Tech.BLUE -> blue.pos; Tech.RED -> red.pos; Tech.PURPLE -> purple }
         // Para na borda da tela para a explosão ficar sempre visível.
-        val to = purple + aim * (aspect * .75f)
+        val to = shotFrom + aim * (aspect * .75f)
         shotTo = V2(to.x.coerceIn(.08f, .92f), to.y.coerceIn(aspect * .08f, aspect * .85f))
         go(Phase.SHOT)
         onSfx(Sfx.FIRE)
@@ -164,12 +180,14 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
     fun step(dt: Float): FxFrame {
         now += dt
         val h = hand.takeIf { present() }
-        if (h == null) { pose = Pose.NONE; poseAt = now }
+        if (h == null) { pose = Pose.NONE; poseAt = now; crossed = 0f }
 
-        if (h != null && pose == Pose.CROSSED && !crossedLatch && held() > .4f && domainT < 0f &&
+        // Ao fundir o roxo os dedos se sobrepõem por instantes: ali só um cruzamento demorado vale.
+        val need = if (phase == Phase.FUSING || phase == Phase.CHARGED) 1.1f else .35f
+        if (h != null && crossed > need && domainT < 0f &&
             phase != Phase.SHOT && phase != Phase.BOOM
         ) {
-            crossedLatch = true
+            crossed = 0f
             openDomain((h.indexTip + h.middleTip) * .5f)
         }
 
@@ -187,13 +205,18 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
             Phase.IDLE -> if (h != null && now > cooldownUntil && held() > .12f) when (pose) {
                 Pose.ONE -> { go(Phase.BLUE); onSfx(Sfx.BLUE) }
                 Pose.TWO_APART -> { go(Phase.BOTH); onSfx(Sfx.BLUE); onSfx(Sfx.RED) }
+                // Indicador e médio já erguidos juntos: só o vermelho.
+                Pose.TWO_JOINED -> if (held() > .22f) { go(Phase.RED); onSfx(Sfx.RED) }
                 else -> {}
             }
-            Phase.BLUE, Phase.BOTH -> when {
+            Phase.BLUE, Phase.RED, Phase.BOTH -> when {
                 now - handAt > .5f -> go(Phase.IDLE)
                 h == null || held() < .1f -> {}
-                pose == Pose.TWO_APART && phase == Phase.BLUE -> { go(Phase.BOTH); onSfx(Sfx.RED) }
-                pose == Pose.ONE && phase == Phase.BOTH -> go(Phase.BLUE)
+                pose == Pose.TWO_APART && phase != Phase.BOTH -> {
+                    onSfx(if (phase == Phase.BLUE) Sfx.RED else Sfx.BLUE); go(Phase.BOTH)
+                }
+                pose == Pose.TWO_JOINED && phase == Phase.BLUE && held() > .22f -> { go(Phase.RED); onSfx(Sfx.RED) }
+                pose == Pose.ONE && phase != Phase.BLUE -> { if (phase == Phase.RED) onSfx(Sfx.BLUE); go(Phase.BLUE) }
                 pose == Pose.TWO_JOINED && phase == Phase.BOTH && held() > .16f -> { go(Phase.FUSING); onSfx(Sfx.FUSE) }
                 (pose == Pose.FIST || pose == Pose.OPEN) && held() > .3f -> go(Phase.IDLE)
             }
@@ -204,8 +227,11 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
                 now - handAt > 1.5f -> go(Phase.IDLE)
                 h != null && pose == Pose.TWO_APART && held() > .35f -> { go(Phase.BOTH) }
             }
-            Phase.SHOT -> if (t > SHOT) { go(Phase.BOOM); onSfx(Sfx.BOOM) }
-            Phase.BOOM -> if (t > BOOM) { go(Phase.IDLE); cooldownUntil = now + .3f }
+            Phase.SHOT -> if (t > tech.travel) {
+                go(Phase.BOOM)
+                onSfx(when (tech) { Tech.BLUE -> Sfx.BLUE_BOOM; Tech.RED -> Sfx.RED_BOOM; Tech.PURPLE -> Sfx.BOOM })
+            }
+            Phase.BOOM -> if (t > tech.blast) { go(Phase.IDLE); cooldownUntil = now + .3f }
         }
     }
 
@@ -216,10 +242,10 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
             val center = (h.indexTip + h.middleTip) * .5f + h.aim * lift
             val follow = ease(dt, 18f)
             if (phase == Phase.FUSING || phase == Phase.CHARGED) purple = purple.lerp(center, follow)
-            else if (phase == Phase.BLUE || phase == Phase.BOTH) purple = center
-            if (phase != Phase.FUSING) {
+            else if (phase == Phase.BLUE || phase == Phase.RED || phase == Phase.BOTH) purple = center
+            if (phase != Phase.FUSING && phase != Phase.SHOT && phase != Phase.BOOM) {
                 blue.follow(h.indexTip + h.indexDir * lift, dt)
-                red.follow(h.middleTip + h.middleDir * lift, dt)
+                red.follow(if (phase == Phase.RED) center else h.middleTip + h.middleDir * lift, dt)
             }
         }
         if (phase == Phase.FUSING) {
@@ -230,10 +256,18 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
             blue.follow(purple + V2(-cos(a), -sin(a)) * r, dt)
             red.follow(purple + V2(cos(a), sin(a)) * r, dt)
         }
+        val flying = phase == Phase.SHOT && tech != Tech.PURPLE
+        if (flying) (if (tech == Tech.BLUE) blue else red).pos = shotPos()
         if (phase == Phase.CHARGED) charge = min(1f, charge + dt / CHARGE)
-        blue.fade(phase == Phase.BLUE || phase == Phase.BOTH || phase == Phase.FUSING, dt)
-        red.fade(phase == Phase.BOTH || phase == Phase.FUSING, dt)
+        blue.fade(phase == Phase.BLUE || phase == Phase.BOTH || phase == Phase.FUSING || flying && tech == Tech.BLUE, dt)
+        red.fade(phase == Phase.RED || phase == Phase.BOTH || flying && tech == Tech.RED || phase == Phase.FUSING, dt)
         blue.drag(dt); red.drag(dt)
+    }
+
+    private fun shotPos(): V2 {
+        val k = ((now - phaseAt) / tech.travel).coerceIn(0f, 1f)
+        // O azul flutua até o alvo; vermelho e roxo arrancam.
+        return shotFrom.lerp(shotTo, if (tech == Tech.BLUE) k * k * (3 - 2 * k) else k * k)
     }
 
     private fun updateInfinity(h: Hand?, dt: Float) {
@@ -265,16 +299,18 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
 
     private fun write(): FxFrame {
         val f = frame; val t = now - phaseAt
-        f.blue.set4(blue.pos, unit * .24f, blue.power)
-        f.red.set4(red.pos, unit * .24f, red.power)
+        // Sozinhas (e em voo) as esferas são maiores do que quando dividem a mão.
+        f.blue.set4(blue.pos, unit * (if (phase == Phase.BLUE) .28f else if (phase == Phase.SHOT) .42f else .24f), blue.power)
+        f.red.set4(red.pos, unit * (if (phase == Phase.RED) .3f else if (phase == Phase.SHOT) .36f else .24f), red.power)
+        f.tech = tech
         blue.trail.forEachIndexed { i, v -> f.trailBlue[i * 2] = v.x; f.trailBlue[i * 2 + 1] = v.y }
         red.trail.forEachIndexed { i, v -> f.trailRed[i * 2] = v.x; f.trailRed[i * 2 + 1] = v.y }
         f.charge = charge
         when (phase) {
             Phase.CHARGED -> f.purple.set4(purple, unit * (.55f + .75f * charge), min(1f, t / .15f))
-            Phase.SHOT -> {
-                val k = t / SHOT
-                f.purple.set4(shotFrom.lerp(shotTo, k * k), unit * 1.3f * (1f - .75f * k), 1f)
+            Phase.SHOT -> if (tech != Tech.PURPLE) f.purple[3] = 0f else {
+                val k = t / tech.travel
+                f.purple.set4(shotPos(), unit * 1.3f * (1f - .75f * k), 1f)
             }
             else -> f.purple[3] = 0f
         }
@@ -292,13 +328,14 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
     companion object {
         const val FUSE = .75f
         const val CHARGE = 2.2f
-        const val SHOT = .4f
-        const val BOOM = 1.8f
         const val FLASH = .7f
         const val DOMAIN = 12f
         private const val MIN_CHARGE = .85f
         // Velocidades em "tamanhos de mão" por segundo.
         private const val FLICK = 4.2f
+        private const val MIN_SINGLE = .4f
+        // Mais alto que o do roxo: erguer o segundo dedo também mexe a mão.
+        private const val FLICK_SINGLE = 5f
         private const val LOST_FLICK = 2.8f
         private const val PUNCH = 3.5f
 

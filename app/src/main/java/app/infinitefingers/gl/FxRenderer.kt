@@ -277,7 +277,7 @@ class FxRenderer(
         glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, maskTex)
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, camTarget!!.tex)
         with(effects) {
-            i("uCam", 0); i("uMask", 1); i("uStyle", style)
+            i("uCam", 0); i("uMask", 1); i("uStyle", style); i("uTech", fx.tech.ordinal)
             f("uAspect", engine.aspect)
             // Reinicia a cada 10 min para o tempo não perder precisão no shader.
             f("uTime", ((System.nanoTime() - startedAt) / 1_000_000 % 600_000) / 1000f)

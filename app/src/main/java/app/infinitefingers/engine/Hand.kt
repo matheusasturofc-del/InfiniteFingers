@@ -53,15 +53,20 @@ class Hand(private val screen: FloatArray, private val world: FloatArray) {
         return if (d < 1e-9f) 180f else Math.toDegrees(acos((dot / d).coerceIn(-1f, 1f)).toDouble()).toFloat()
     }
 
-    /** Ordem das pontas em relação às bases, em 3D: negativo = médio cruzado por cima do indicador. */
+    /**
+     * Ordem das pontas do indicador e do médio em relação às bases, na tela:
+     * ~0,8 com os dedos colados, 2+ separados, perto de 0 ou negativo cruzados.
+     * Limiar calibrado com fotos reais: em 3D o detector quase não enxerga o cruzamento.
+     */
     val cross: Float = run {
-        var dot = 0f; var n = 0f
-        for (k in 0..2) {
-            val u = w(9, k) - w(5, k)
-            dot += (w(12, k) - w(8, k)) * u; n += u * u
-        }
-        if (n < 1e-9f) 1f else dot / n
+        val u = p(9) - p(5); val t = p(12) - p(8)
+        (t.x * u.x + t.y * u.y) / (u.x * u.x + u.y * u.y).coerceAtLeast(1e-6f)
     }
+
+    private val crossed: Boolean get() = cross < .4f && gap < .5f || (5..7).any { i -> (9..11).any { j -> meet(p(i), p(i + 1), p(j), p(j + 1)) } }
+
+    private fun side(a: V2, b: V2, c: V2) = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+    private fun meet(a: V2, b: V2, c: V2, d: V2) = side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
 
     val pose: Pose = run {
         val i = curl(5); val m = curl(9); val r = curl(13); val l = curl(17)
@@ -69,7 +74,7 @@ class Hand(private val screen: FloatArray, private val world: FloatArray) {
         when {
             i < EXT && m < EXT && r < EXT && l < EXT && spread > .55f -> Pose.OPEN
             i < EXT && m < EXT && r > EXT && l > EXT ->
-                if (cross < -.3f) Pose.CROSSED else if (gap > .4f) Pose.TWO_APART else Pose.TWO_JOINED
+                if (crossed) Pose.CROSSED else if (gap > .4f) Pose.TWO_APART else Pose.TWO_JOINED
             i < EXT && m > FOLD -> Pose.ONE
             i > FOLD && m > FOLD && r > FOLD && l > FOLD -> Pose.FIST
             else -> Pose.NONE

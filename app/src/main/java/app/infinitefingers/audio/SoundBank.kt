@@ -75,6 +75,15 @@ class SoundBank {
                 val e = exp(-t * 1.7f)
                 a.next(38f + 90 * exp(-t * 7)) * e * 1.6f + lp2.next(lp.next(white(), .25f * exp(-t * 2.2f) + .015f), .4f) * e * 3f + b.next(1400f) * exp(-t * 14) * .25f
             }
+            // Azul: som "sugado", que cresce até a implosão. Vermelho: estalo seco e grave.
+            Sfx.BLUE_BOOM -> render(2.1f) { t ->
+                val up = min(1f, t / 1.45f); val end = if (t > 1.45f) exp(-(t - 1.45f) * 8) else 1f
+                a.next(70f + 260 * up * up) * .5f * up * end + lp2.next(lp.next(white(), .02f + .16f * up), .5f) * (0.5f + 2 * up) * end +
+                    b.next(48f) * (if (t > 1.45f) end * 1.5f else .4f)
+            }
+            Sfx.RED_BOOM -> render(1.7f) { t ->
+                a.next(50f + 220 * exp(-t * 16)) * exp(-t * 3) * 1.8f + lp.next(white(), .7f * exp(-t * 6) + .03f) * exp(-t * 3.2f) * 1.7f
+            }
             Sfx.INFINITY -> render(1.2f) { t -> val e = min(1f, t * 8) * exp(-t * 3); (a.next(523f) + b.next(784f + 3 * a.ph) + c.next(1177f)) * .28f * e * (1 + .4f * sin(t * 40)) }
             Sfx.FLASH -> render(1.1f) { t ->
                 val crack = if (rnd.nextFloat() < .02f * exp(-t * 3)) white() * 2.5f else 0f
