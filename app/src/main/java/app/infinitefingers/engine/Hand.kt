@@ -63,7 +63,17 @@ class Hand(private val screen: FloatArray, private val world: FloatArray) {
         (t.x * u.x + t.y * u.y) / (u.x * u.x + u.y * u.y).coerceAtLeast(1e-6f)
     }
 
-    private val crossed: Boolean get() = cross < .4f && gap < .5f || (5..7).any { i -> (9..11).any { j -> meet(p(i), p(i + 1), p(j), p(j + 1)) } }
+    private val overlap: Boolean = (5..7).any { i -> (9..11).any { j -> meet(p(i), p(i + 1), p(j), p(j + 1)) } }
+
+    /**
+     * Certeza de dedos cruzados, 0..1. Mais tolerante que [pose]: aceita dedos meio dobrados e
+     * dá nota parcial a cruzamentos leves, para o gesto somar certeza ao longo dos quadros.
+     */
+    val crossing: Float = when {
+        curl(5) > 75f || curl(9) > 75f || curl(13) < 50f || curl(17) < 50f || gap > .55f -> 0f
+        overlap -> 1f
+        else -> ((.5f - cross) / .1f).coerceIn(0f, 1f)
+    }
 
     private fun side(a: V2, b: V2, c: V2) = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
     private fun meet(a: V2, b: V2, c: V2, d: V2) = side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
@@ -74,7 +84,7 @@ class Hand(private val screen: FloatArray, private val world: FloatArray) {
         when {
             i < EXT && m < EXT && r < EXT && l < EXT && spread > .55f -> Pose.OPEN
             i < EXT && m < EXT && r > EXT && l > EXT ->
-                if (crossed) Pose.CROSSED else if (gap > .4f) Pose.TWO_APART else Pose.TWO_JOINED
+                if (overlap || cross < .4f && gap < .5f) Pose.CROSSED else if (gap > .4f) Pose.TWO_APART else Pose.TWO_JOINED
             i < EXT && m > FOLD -> Pose.ONE
             i > FOLD && m > FOLD && r > FOLD && l > FOLD -> Pose.FIST
             else -> Pose.NONE

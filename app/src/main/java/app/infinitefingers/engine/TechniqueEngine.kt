@@ -6,7 +6,7 @@ import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
 
-/** BLUE e RED: uma esfera só. BOTH: as duas, prontas para fundir. */
+/** BLUE e RED: uma esfera só, no indicador. BOTH: as duas, prontas para fundir. */
 enum class Phase { IDLE, BLUE, RED, BOTH, FUSING, CHARGED, SHOT, BOOM }
 
 /** O que foi disparado: azul atrai (implosão), vermelho repele, roxo apaga. */
@@ -64,6 +64,11 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
     /** Tempo acumulado de dedos cruzados; tolera quadros em que o rastreio se confunde. */
     private var crossed = 0f
     private var tech = Tech.PURPLE
+    /** Cor do indicador; o médio fica com a outra. Alterna a cada vez que a mão invoca. */
+    private var redFirst = true
+    /** Até quando a mesma cor volta: o detector perdeu a mão, a pessoa não a baixou. */
+    private var keepColorUntil = 0f
+    private val single get() = if (redFirst) Phase.RED else Phase.BLUE
 
     private val blue = Orb()
     private val red = Orb()
@@ -137,7 +142,8 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
         if ((phase == Phase.BLUE || phase == Phase.RED) && now - phaseAt > MIN_SINGLE && held() > MIN_SINGLE &&
             h.pose == pose && speed > FLICK_SINGLE
         ) fire()
-        crossed = if (h.pose == Pose.CROSSED) crossed + dt.coerceIn(0f, .15f) else (crossed - dt * .7f).coerceAtLeast(0f)
+        val step = dt.coerceIn(0f, .15f)
+        crossed = if (h.crossing > 0f) crossed + step * h.crossing else (crossed - step * .5f).coerceAtLeast(0f)
         if (phase == Phase.IDLE && fistCharge >= 1f && palmSpeed > PUNCH) {
             fistCharge = 0f; flashAt = now; flashPos = h.palm
             cooldownUntil = now + .8f
@@ -163,12 +169,13 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
     private fun present() = now - handAt < .35f
     private fun lostInside() = hand?.indexTip?.let { it.x in .06f.. .94f && it.y in .06f..aspect * .9f } ?: false
     private fun held() = now - poseAt
+    private fun nextColor() { if (now > keepColorUntil) redFirst = !redFirst; keepColorUntil = 0f }
     private fun go(p: Phase) { phase = p; phaseAt = now }
 
     private fun fire() {
         tech = when (phase) { Phase.BLUE -> Tech.BLUE; Phase.RED -> Tech.RED; else -> Tech.PURPLE }
         val h = hand
-        val aim = (if (tech == Tech.BLUE) h?.indexDir else h?.aim) ?: V2(0f, -1f)
+        val aim = (if (tech == Tech.PURPLE) h?.aim else h?.indexDir) ?: V2(0f, -1f)
         shotFrom = when (tech) { Tech.BLUE -> blue.pos; Tech.RED -> red.pos; Tech.PURPLE -> purple }
         // Para na borda da tela para a explosão ficar sempre visível.
         val to = shotFrom + aim * (aspect * .75f)
@@ -183,7 +190,7 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
         if (h == null) { pose = Pose.NONE; poseAt = now; crossed = 0f }
 
         // Ao fundir o roxo os dedos se sobrepõem por instantes: ali só um cruzamento demorado vale.
-        val need = if (phase == Phase.FUSING || phase == Phase.CHARGED) 1.1f else .35f
+        val need = if (phase == Phase.FUSING || phase == Phase.CHARGED) .75f else .22f
         if (h != null && crossed > need && domainT < 0f &&
             phase != Phase.SHOT && phase != Phase.BOOM
         ) {
@@ -203,20 +210,17 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
         val t = now - phaseAt
         when (phase) {
             Phase.IDLE -> if (h != null && now > cooldownUntil && held() > .12f) when (pose) {
-                Pose.ONE -> { go(Phase.BLUE); onSfx(Sfx.BLUE) }
-                Pose.TWO_APART -> { go(Phase.BOTH); onSfx(Sfx.BLUE); onSfx(Sfx.RED) }
-                // Indicador e médio já erguidos juntos: só o vermelho.
-                Pose.TWO_JOINED -> if (held() > .22f) { go(Phase.RED); onSfx(Sfx.RED) }
+                Pose.ONE -> { nextColor(); go(single); onSfx(if (redFirst) Sfx.RED else Sfx.BLUE) }
+                Pose.TWO_APART -> { nextColor(); go(Phase.BOTH); onSfx(Sfx.BLUE); onSfx(Sfx.RED) }
                 else -> {}
             }
             Phase.BLUE, Phase.RED, Phase.BOTH -> when {
-                now - handAt > .5f -> go(Phase.IDLE)
+                now - handAt > .5f -> { if (lostInside()) keepColorUntil = now + .6f; go(Phase.IDLE) }
                 h == null || held() < .1f -> {}
                 pose == Pose.TWO_APART && phase != Phase.BOTH -> {
-                    onSfx(if (phase == Phase.BLUE) Sfx.RED else Sfx.BLUE); go(Phase.BOTH)
+                    onSfx(if (redFirst) Sfx.BLUE else Sfx.RED); go(Phase.BOTH)
                 }
-                pose == Pose.TWO_JOINED && phase == Phase.BLUE && held() > .22f -> { go(Phase.RED); onSfx(Sfx.RED) }
-                pose == Pose.ONE && phase != Phase.BLUE -> { if (phase == Phase.RED) onSfx(Sfx.BLUE); go(Phase.BLUE) }
+                pose == Pose.ONE && phase == Phase.BOTH -> go(single)
                 pose == Pose.TWO_JOINED && phase == Phase.BOTH && held() > .16f -> { go(Phase.FUSING); onSfx(Sfx.FUSE) }
                 (pose == Pose.FIST || pose == Pose.OPEN) && held() > .3f -> go(Phase.IDLE)
             }
@@ -244,14 +248,14 @@ class TechniqueEngine(private val onSfx: (Sfx) -> Unit = {}) {
             if (phase == Phase.FUSING || phase == Phase.CHARGED) purple = purple.lerp(center, follow)
             else if (phase == Phase.BLUE || phase == Phase.RED || phase == Phase.BOTH) purple = center
             if (phase != Phase.FUSING && phase != Phase.SHOT && phase != Phase.BOOM) {
-                blue.follow(h.indexTip + h.indexDir * lift, dt)
-                red.follow(if (phase == Phase.RED) center else h.middleTip + h.middleDir * lift, dt)
+                (if (redFirst) red else blue).follow(h.indexTip + h.indexDir * lift, dt)
+                (if (redFirst) blue else red).follow(h.middleTip + h.middleDir * lift, dt)
             }
         }
         if (phase == Phase.FUSING) {
             // As duas esferas espiralam até colidirem no centro.
             val k = (t / FUSE).coerceIn(0f, 1f)
-            val r = unit * .5f * (1f - k * k)
+            val r = unit * (if (redFirst) -.5f else .5f) * (1f - k * k)
             val a = (k * k * 3.2f * PI).toFloat()
             blue.follow(purple + V2(-cos(a), -sin(a)) * r, dt)
             red.follow(purple + V2(cos(a), sin(a)) * r, dt)

@@ -84,13 +84,43 @@ class TechniqueEngineTest {
         assertEquals(listOf(Sfx.BLUE, Sfx.FIRE, Sfx.BLUE_BOOM), sounds)
     }
 
-    @Test fun redAlone() {
-        run(1f) { joined() }
+    @Test fun indexColorAlternatesEachTime() {
+        run(.8f) { one() }; flick(true, false, -.25f to .25f); run(4f) { null }
+        run(.8f) { one() }
         assertEquals(Phase.RED, engine.phase)
-        flick(true, true, .1f to -.02f); run(.3f) { null }
+        flick(true, false, -.25f to .25f); run(.4f) { null }
         assertEquals(Tech.RED, engine.frame.tech)
         assertTrue(Sfx.RED_BOOM in sounds)
-        assertFalse(Sfx.BLUE in sounds)
+        run(4f) { null }; run(.5f) { one() }
+        assertEquals(Phase.BLUE, engine.phase)
+    }
+
+    @Test fun closingHandSwapsColorWithoutFiring() {
+        run(.5f) { one() }; run(.6f) { hand() }; run(.5f) { one() }
+        assertEquals(Phase.RED, engine.phase)
+        assertFalse(Sfx.FIRE in sounds)
+    }
+
+    @Test fun detectorDropoutKeepsColor() {
+        run(.3f) { one() }; run(.7f) { null }; run(.3f) { one() }
+        assertEquals(Phase.BLUE, engine.phase)
+    }
+
+    @Test fun purpleWorksStartingFromRed() {
+        run(.5f) { one() }; run(.6f) { hand() }
+        chargePurple()
+        assertEquals(Phase.CHARGED, engine.phase)
+    }
+
+    @Test fun crossingAfterRaisingTwoFingersOpensDomain() {
+        run(.4f) { apart() }; run(.4f) { joined() }
+        run(1f) { hand(index = true, middle = true, tilt = .35f to -.35f) }
+        assertTrue(engine.domainActive)
+    }
+
+    @Test fun joinedFingersDoNotOpenDomain() {
+        run(3f) { joined() }
+        assertFalse(engine.domainActive)
     }
 
     @Test fun raisingSecondFingerDoesNotFireBlue() {

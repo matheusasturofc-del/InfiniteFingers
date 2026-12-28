@@ -357,18 +357,20 @@ class MainActivity : ComponentActivity() {
         AlertDialog.Builder(this).setTitle("Técnicas").setMessage(
             """
             🔵 AZUL (atrai)
-            Levante só o indicador e sacuda a mão: ele puxa tudo para o centro e implode.
+            Puxa tudo para o centro e implode.
 
             🔴 VERMELHO (repele)
-            Levante indicador e médio já coladinhos e sacuda: explosão que empurra tudo.
+            Explosão que empurra tudo para fora.
+
+            Levante só o indicador e sacuda para lançar. A cor alterna a cada vez: azul, vermelho, azul... Para trocar sem lançar, feche a mão e levante o dedo de novo.
 
             🟣 VAZIO ROXO
-            Levante o indicador, depois o médio separado, junte os dois e sacuda.
+            Com a primeira esfera no indicador, levante o médio separado para criar a outra. Junte os dedos e sacuda.
 
             Tocar na tela também dispara. O tiro vai para onde os dedos apontam.
 
             🌌 EXPANSÃO DE DOMÍNIO
-            Com os outros dedos fechados, cruze o médio sobre o indicador e segure meio segundo. O botão também abre.
+            Com os outros dedos fechados, cruze o médio sobre o indicador e segure um instante. O botão também abre.
 
             🛡️ INFINITO
             Mão aberta, dedos separados: ergue a barreira.

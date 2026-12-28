@@ -4,10 +4,9 @@ App Android que enxerga sua mão pela câmera e solta técnicas com efeitos espe
 
 | Técnica | Gesto |
 |---|---|
-| **Azul** (atrai) | Só o indicador erguido; sacuda para lançar |
-| **Vermelho** (repele) | Indicador e médio erguidos já colados; sacuda para lançar |
-| **Vazio roxo** | Indicador, depois o médio separado, junte os dois e sacuda |
-| **Expansão de domínio** | Cruze o médio sobre o indicador por meio segundo, ou use o botão |
+| **Azul** (atrai) e **vermelho** (repele) | Só o indicador erguido; sacuda para lançar. A cor alterna a cada vez |
+| **Vazio roxo** | Com uma esfera no indicador, levante o médio separado, junte os dois e sacuda |
+| **Expansão de domínio** | Cruze o médio sobre o indicador por um instante, ou use o botão |
 | **Infinito** | Mão aberta, dedos separados |
 | **Raio negro** | Feche o punho até faiscar e dê um soco |
 
