@@ -64,7 +64,7 @@ class HandTracker(
             val crop = coverCrop(upright.height.toFloat() / upright.width, aspect)
             onHand(detect(img, ts, aspect, crop))
             if (wantsMask()) segment(img, ts, crop)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("HandTracker", "análise", e)
             if (hands == null || segmenter == null) {
                 failed = true

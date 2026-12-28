@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private var torchOn = false
     private var photoMode = false
     private var recording = false
+    private var showingCrash = false
     private var recordStart = 0L
     private var lastCapture: Pair<Uri, String>? = null
 
@@ -113,6 +114,13 @@ class MainActivity : ComponentActivity() {
         showPhase(Phase.IDLE)
         refreshTools()
 
+        // Depois de uma falha, mostra o erro antes de tentar de novo, para não fechar em ciclo.
+        val crash = App.takeCrash(this)
+        if (crash != null) return showCrash(crash)
+        begin()
+    }
+
+    private fun begin() {
         if (granted(CAMERA)) startCamera() else permissions.launch(arrayOf(CAMERA, RECORD_AUDIO))
         val prefs = getPreferences(MODE_PRIVATE)
         if (!prefs.getBoolean("viu_ajuda", false)) { prefs.edit().putBoolean("viu_ajuda", true).apply(); showHelp() }
@@ -121,7 +129,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // Volta das configurações com a permissão recém-concedida.
-        if (camera == null && granted(CAMERA)) startCamera()
+        if (camera == null && !showingCrash && granted(CAMERA)) startCamera()
     }
 
     override fun onPause() {
@@ -321,6 +329,16 @@ class MainActivity : ComponentActivity() {
             Dica: boa luz e a mão inteira aparecendo ajudam muito.
             """.trimIndent()
         ).setPositiveButton("Bora", null).show()
+    }
+
+    private fun showCrash(text: String) {
+        showingCrash = true
+        AlertDialog.Builder(this).setTitle("O app fechou da última vez").setMessage(text).setCancelable(false)
+            .setPositiveButton("Continuar") { _, _ -> showingCrash = false; begin() }
+            .setNeutralButton("Compartilhar") { _, _ ->
+                showingCrash = false
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+            }.show()
     }
 
     private fun askInSettings() = showMessage("O app precisa da câmera para enxergar sua mão.", "Abrir configurações") {

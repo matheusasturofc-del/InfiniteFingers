@@ -99,7 +99,7 @@ class FxRenderer(
                 maskTex = newTexture(GL_TEXTURE_2D)
                 startedAt = System.nanoTime()
                 ready = true
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.e(TAG, "init", e)
                 main.post { onError("Seu aparelho não conseguiu iniciar os gráficos: ${e.message}") }
             }
