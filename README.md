@@ -33,5 +33,5 @@ Requer Android 10 ou mais novo. Tudo roda no aparelho, sem internet.
 - `assets/shaders/effects.frag`: o visual de todos os efeitos.
 - `audio/SoundBank`: sons sintetizados no aparelho.
 
-A `app/debug.keystore` é uma chave de testes, pública de propósito. Para publicar na Play Store, use uma chave própria.
+A `app/testes.keystore` é uma chave de testes, pública de propósito. Para publicar na Play Store, use uma chave própria.
 Os modelos em `assets/` são do [MediaPipe](https://ai.google.dev/edge/mediapipe) (Apache 2.0).

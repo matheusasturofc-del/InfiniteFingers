@@ -11,8 +11,8 @@ android {
         applicationId = "app.infinitefingers"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.0.1"
         // -Pabi=x86_64 gera um APK para emulador.
         ndk { abiFilters += (findProperty("abi") as String? ?: "arm64-v8a,armeabi-v7a").split(",") }
     }
@@ -21,10 +21,13 @@ android {
         // Chave de testes versionada de propósito: todo APK gerado atualiza o anterior sem desinstalar.
         // Para publicar na Play Store, use uma chave própria fora do repositório.
         getByName("debug") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            storeFile = file("testes.keystore")
+            storePassword = "infinite"
+            keyAlias = "infinitefingers"
+            keyPassword = "infinite"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
