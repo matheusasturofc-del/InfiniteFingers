@@ -186,7 +186,6 @@ class MainActivity : ComponentActivity() {
     private fun takePhoto() = renderer.takePhoto { bmp ->
         val uri = bmp?.let(::savePhoto)
         if (uri == null) toast("Não consegui salvar a foto") else { lastCapture = uri to "image/jpeg"; toast("Foto salva na galeria") }
-        ui.surface.animate().cancel()
         ui.hud.alpha = 0f; ui.hud.animate().alpha(1f).setDuration(220).start()
     }
 
@@ -219,6 +218,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showRecording(on: Boolean) {
         ui.shutterCore.isActivated = on
+        ui.shutterCore.animate().scaleX(if (on) .5f else 1f).scaleY(if (on) .5f else 1f).setDuration(150).start()
         ui.shutter.contentDescription = if (on) "Parar gravação" else "Gravar"
         ui.timer.isVisible = on
         for (v in listOf(ui.steps, ui.tools, ui.styles, ui.modes, ui.gallery, ui.flip)) v.isVisible = !on
